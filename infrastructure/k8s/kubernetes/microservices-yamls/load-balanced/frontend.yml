@@ -33,5 +33,5 @@ spec:
   selector:
     app: frontend
   ports:
-  - port: 80
+  - port: 82
     targetPort: 80

@@ -91,7 +91,6 @@ spec:
               configMapKeyRef:
                 name: app-properties
                 key: app-version
-                env:
           - name: APP_NAME
             valueFrom:
               configMapKeyRef:
