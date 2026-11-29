@@ -15,7 +15,7 @@ Docker-база снимает нижний слой, но в K8s есть дв�
 | **DNS в кластере** | CoreDNS, резолвинг `<svc>.<ns>.svc.cluster.local`, headless-сервисы, `ndots` | В Docker был embedded DNS `127.0.0.11` — здесь CoreDNS + kube-dns Service |
 | **Linux networking** | iptables conntrack, IPVS, eBPF (обзорно) | kube-proxy, NetworkPolicy, Cilium |
 
-**Ресурс:** [Kubernetes Networking Deep Dive](https://iq-universe.github.io/iq-blog/series/kubernetes-deep-dive/) (серия из 7 частей, включая сеть и storage).
+
 
 **Практика:** поднимите kind-кластер, запустите два Pod’а, посмотрите `ip route`, `iptables-save`, `nslookup` изнутри Pod’а. Это лучший способ «пощупать» CNI и DNS.
 
@@ -38,6 +38,7 @@ Docker-база снимает нижний слой, но в K8s есть дв�
 **Ключевая ментальная модель:** Kubernetes — это распределённая машина состояний вокруг etcd-лога, где каждый компонент — контроллер, который watch’ит объекты и reconcile’ит реальное состояние к декларированному.
 
 **Ресурсы:**
+
 - **Kubernetes the Hard Way** (Kelsey Hightower) — обязательный практикум: собрать control plane и worker’ы вручную, без скриптов.
 - «Kubernetes Production Mastery» curriculum — production-фокус для senior platform engineers.
 - Статьи из deep-dive серии: «Почему всё через API Server», «Как Pod рождается и умирает».

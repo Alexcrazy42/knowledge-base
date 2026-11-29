@@ -82,6 +82,7 @@ kubectl get pods
 Pod — **минимальная единица деплоя**. Не контейнер. Не Deployment. **Pod.**
 
 Pod — это **обёртка** вокруг одного или нескольких контейнеров, которые:
+
 - делят **сеть** (один IP, `localhost` между ними),
 - делят **хранилище** (volumes),
 - всегда **вместе** планируются на одну ноду,
@@ -195,7 +196,7 @@ kubectl get svc
 
 ### 🔵 Уровень 3 — слышал звон
 
-ReplicaSet, DaemonSet, Job, CronJob — существуют, ReplicaSet, DaemonSet, Job, CronJob — существуют, но пока не нужны. Deployment покрывает 80% случаев.но пока не нужны. Deployment покрывает 80% случаев.
+ReplicaSet, DaemonSet, Job, CronJob — существуют, но пока не нужны. Deployment покрывает 80% случаев.
 
 ### 🧪 Лаборатория
 
@@ -316,6 +317,7 @@ QoS-классы (Guaranteed/Burstable/BestEffort) и eviction — платфо�
 ### ✅ Проверка
 
 Можешь по `kubectl describe pod` определить:
+
 - Почему под в `Pending` (не хватает resources / affinity / PVC).
 - Почему под в `CrashLoopBackOff` (смотри `logs --previous`).
 - Почему под `OOMKilled` (limits слишком маленькие).
