@@ -1,7 +1,52 @@
 ﻿# Kubernetes Deep-Dive Roadmap
 
-- собрать два микросервиса в кубере с http и grpc взаимодействием
+- собрать два микросервиса в кубере с http и grpc взаимодействием и sidecar для логов в ELK
 - гитопс - поднять гит, арго. собрать кластер k8s, гит -> арго -> k8s
+
+## Что разобрать дальше (после k8s-sample)
+
+Первый пункт выше фактически закрыт в `lessons/k8s-sample` (Service A → gRPC Service B, Filebeat sidecar → Elasticsearch/Kibana, Helm для ELK). Ниже — что осталось не затронуто на практике и в каком порядке это добирать.
+
+### Уже отработано
+
+- Minikube, Pod / Deployment / Service, `kubectl` (get/describe/logs/exec/port-forward/events)
+- ConfigMap (env, envFrom, volumes, projected), Secret (env, volume), Namespace
+- liveness/readiness probes, requests/limits, QoS и eviction (теория)
+- Ingress без TLS (nginx), DNS внутри кластера
+- PV/PVC вручную, `emptyDir`, `hostPath`
+- Helm: install/upgrade/rollback, values; разобраны реальные грабли (ES StatefulSet, immutable `volumeClaimTemplates`, TLS, Kibana hook)
+- sidecar-паттерн (Filebeat), логирование в ELK, HTTP → gRPC
+- базовый pod security (`runAsNonRoot`, PSS-команды в `start.md`), RBAC-команды в `start.md`
+
+### Пробелы по приоритету
+
+| Тема | Что в папке сейчас | Что подучить |
+|---|---|---|
+| **Многонодовый кластер и планирование** | Только однонодовый minikube | kind с 3 нодами / `minikube start --nodes=3`: `nodeSelector`, affinity/anti-affinity, taints/tolerations, topologySpreadConstraints, priority/preemption, `cordon`/`drain` |
+| **Stateful-нагрузки** | StatefulSet только «чужой» (ES из Helm) | Свой StatefulSet + headless Service + `volumeClaimTemplates`; PVC переживает удаление пода; ordered rollout |
+| **Storage глубже** | PV/PVC с `hostPath`, `emptyDir`; StorageClass не писали | StorageClass, dynamic provisioning, `WaitForFirstConsumer`, `allowVolumeExpansion`, reclaim policy, access modes, CSI (provision/attach/mount), БД в K8s через оператор |
+| **Остальные контроллеры** | Есть один Job в yaml, нет CronJob/DaemonSet | CronJob (бэкап), Job с `completions`/`parallelism`/`backoffLimit`, DaemonSet (агент на каждой ноде), стратегии Deployment (`Recreate`, параметры rolling), initContainers |
+| **NetworkPolicy** | Ни одного манифеста, только упоминание в теории | Default-deny + точечные разрешения; проверить, как ломается трафик Service A → B; ограничения CNI |
+| **CNI / kube-proxy / DNS глубже** | Теория в README, k8s-sample использует готовое | Calico/Cilium на kind, сравнить iptables/IPVS/eBPF, headless Service, EndpointSlice, `ExternalName`, диагностика через `netshoot` |
+| **Ingress TLS и Gateway API** | Ingress без TLS, остальное через port-forward | cert-manager + TLS, несколько хостов/путей, Gateway API как преемник Ingress |
+| **Безопасность** | `runAsNonRoot`, PSS-команды в `start.md`; Vault/Consul только в docker-compose | RBAC манифестами, ServiceAccount + automount token, шифрование etcd, External Secrets Operator + Vault (Kubernetes auth), Kyverno/OPA, `readOnlyRootFilesystem`, `capabilities.drop`, seccomp, supply chain (trivy/cosign/SBOM) |
+| **Observability (кроме логов)** | ELK/Filebeat есть | metrics-server, `kubectl top`, kube-prometheus-stack, kube-state-metrics/cAdvisor, алерты, SLO, OpenTelemetry + Tempo/Jaeger, аудит-логи |
+| **HPA / VPA / PDB / Quota** | Нет | HPA по CPU и custom-метрике, VPA, PDB при drain, ResourceQuota/LimitRange на namespace |
+| **Probes и жизненный цикл** | liveness/readiness, без startup и graceful shutdown | startupProbe, preStop, `terminationGracePeriodSeconds`, SIGTERM, initContainers, `kubectl debug` для distroless |
+| **GitOps и доставка** | Цель в шапке этого файла, артефактов нет | Argo CD/Flux, auto-sync/self-heal, app-of-apps, Kustomize overlays, собственный Helm-чарт, Argo Rollouts canary/blue-green, доставка по digest |
+| **Control plane и day-2** | Теория в `kubernetes_intro_course` | kubeadm/kind, etcd snapshot/restore, upgrade кластера, CRI/`crictl`, kubelet, статические поды, сертификаты |
+| **Расширяемость** | Нет | CRD + controller-runtime, свой оператор, mutating/validating webhook, finalizers |
+| **Service Mesh** | Только обзор Consul Connect | Istio/Linkerd или Consul Connect: mTLS, traffic shifting, retries; когда mesh оправдан |
+| **Multi-tenancy / платформа** | Нет | ResourceQuota + NetworkPolicy + PSS на namespace, vCluster/Capsule, multi-cluster, Backstage/IDP |
+
+### Порядок практики
+
+1. **Многонодовый kind-кластер + планирование**: affinity/taints/tolerations, PDB, drain, HPA + metrics-server, ResourceQuota.
+2. **StatefulSet + StorageClass + CronJob + DaemonSet**: свой StatefulSet с PVC, бэкап по CronJob, агент DaemonSet.
+3. **Сеть и безопасность**: NetworkPolicy default-deny для `k8s-sample` (разрешить только `service-a → service-b` и Filebeat → ES), Ingress TLS/cert-manager, RBAC/ServiceAccount, Kyverno-политика против `:latest`.
+4. **Наблюдаемость**: kube-prometheus-stack, алерты на `OOMKilled`/`PodNotReady`, OTel-трейсы для цепочки Service A → Service B.
+5. **GitOps**: собственный Helm-чарт или Kustomize для `k8s-sample` → Argo CD → Argo Rollouts canary.
+6. **Только потом** control plane (kubeadm, etcd restore, upgrade), CRD/операторы и service mesh.
 
 ## UI для кластера
 - **Lens**, **Headlamp**, **Kite** — десктоп/лёгкий веб

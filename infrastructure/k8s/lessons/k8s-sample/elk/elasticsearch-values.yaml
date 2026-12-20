@@ -1,0 +1,13 @@
+replicas: 1
+resources:
+  requests:
+    memory: 1Gi
+  limits:
+    memory: 2Gi
+volumeClaimTemplate:
+  resources:
+    requests:
+      storage: 5Gi
+protocol: http
+secret:
+  password: "2QX3gzWqpvF75OtA"
