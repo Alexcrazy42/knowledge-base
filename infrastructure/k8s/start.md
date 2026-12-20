@@ -108,6 +108,7 @@ Pod — это **обёртка** вокруг одного или нескол�
 ### ✅ Проверка
 
 Ты можешь:
+
 - запустить кластер одной командой,
 - запустить под,
 - посмотреть его логи,
@@ -157,6 +158,7 @@ kubectl get pods
 ```
 
 **Теперь Service — стабильная точка входа:**
+
 ```yaml
 apiVersion: v1
 kind: Service
@@ -177,6 +179,14 @@ kubectl get svc
 ```
 
 Поды **эфемерны** — их IP меняются. Service даёт **постоянный вход** и распределяет трафик.
+
+Фазы пода (status.phase в API Kubernetes):
+
+- Pending: Под принят кластером, но ещё не готов: может ждать планирования на узел или скачивания образов.
+- Running: Под привязан к узлу, все контейнеры созданы, и хотя бы один из них работает (или запускается/перезапускается).
+- Succeeded: Все контейнеры успешно завершились и больше не будут перезапущены. Типично для Job'ов.
+- Failed: Все контейнеры завершились, и хотя бы один завершился с ошибкой (ненулевой код выхода или был убит системой).
+- Unknown: Состояние пода не удаётся получить — обычно из-за потери связи с узлом, на котором он работает
 
 ### 🟡 Уровень 2 — понимаешь модель
 
@@ -284,6 +294,13 @@ envFrom:
     name: app-config
 ```
 
+После:
+
+- `kubectl apply -f configmap.yaml`
+- `kubectl apply -f first-deployment.yaml`
+- `kubectl exec -it pod/nginx-{hash} -- sh`
+- `env`
+
 > **Мост из Docker:** в Docker ты использовал `ENV` и `.env` файлы. ConfigMap — это **то же самое**, но конфиг живёт **отдельно от образа** и обновляется без пересборки. Secret — то же, но для чувствительных данных (base64 — это **не шифрование**, просто кодировка; для реальной защиты нужен External Secrets / Vault).
 
 ### 🟡 Уровень 2 — понимаешь модель
@@ -296,8 +313,6 @@ envFrom:
 | **livenessProbe** | «Ты ещё жив?» | Kubelet **убьёт** под и создаст новый |
 | **startupProbe** | «Ты уже запустился?» | Пока не пройдёт — liveness не работает |
 
-**Важно:** probes **не лечат** плохой код. Если приложение зависло из-за дедлока, liveness убьёт его — но дедлок вернётся. Probes — это **детектор**, а не лекарство.
-
 **Graceful shutdown — твоя зона ответственности.**
 В Docker ты знал: приложение должно ловить SIGTERM и умирать за 10 секунд. В Kubernetes — **то же самое**, но с нюансом: `terminationGracePeriodSeconds` (по умолчанию 30 секунд). Kubernetes сначала **выводит под из Service** (перестаёт слать трафик), потом шлёт SIGTERM. Если приложение не умерло за grace period — **SIGKILL**.
 
@@ -305,7 +320,19 @@ envFrom:
 
 ### 🔵 Уровень 3 — слышал звон
 
-QoS-классы (Guaranteed/Burstable/BestEffort) и eviction — платформенная тема. Знай, что существуют, но не углубляйся.
+requests — это заявка планировщику: «мне нужно столько ресурсов, чтобы я вообще мог работать». Это не ограничение потребления, а резерв, который scheduler обязан найти на узле перед тем, как посадить туда под.
+
+limits — это потолок потребления в рантайме. Именно при его превышении срабатывает cgroup-лимит и контейнер убивается OOM killer'ом (статус OOMKilled).
+
+QoS-классы (Guaranteed/Burstable/BestEffort) и eviction (вытеснение)
+
+Guaranteed - заданы requests и limits, requests = limits. Наименьшая вероятность вытеснения
+
+Burstable - не соответствует критериям Guaranteed, но хотя бы у одного его контейнера задан request или limit для CPU или памяти. Например, requests меньше limits
+
+BestEffort - ни один контейнер в нём не имеет ни requests, ни limits для CPU или памяти
+
+Eviction: "BestEffort → Burstable → Guaranteed"
 
 ### 🧪 Лаборатория
 
@@ -319,7 +346,7 @@ QoS-классы (Guaranteed/Burstable/BestEffort) и eviction — платфо�
 Можешь по `kubectl describe pod` определить:
 
 - Почему под в `Pending` (не хватает resources / affinity / PVC).
-- Почему под в `CrashLoopBackOff` (смотри `logs --previous`).
+- Почему под в `CrashLoopBackOff` (смотри `logs --previous` - показывает логи предыдущего экземпляра контейнера, а не того, который запущен прямо сейчас.).
 - Почему под `OOMKilled` (limits слишком маленькие).
 
 ---
@@ -365,6 +392,22 @@ kubectl debug -it <имя> --image=busybox --target=<имя>
 
 **Почему `kubectl logs` — не всегда ответ.**
 Если под упал **до** того, как приложение успело что-то написать, логов не будет. Тогда смотри `describe` → `Events`. Там будет `Failed to pull image`, `FailedMount`, `Insufficient memory` и т.д.
+
+```
+nginx-69cb876b8c-rzgkc    0/1     ErrImagePull   0    5s
+
+kubectl describe pod nginx-69cb876b8c-rzgkc
+
+Events:
+  Type     Reason     Age               From               Message
+  ----     ------     ----              ----               -------
+  Normal   Scheduled  25s               default-scheduler  Successfully assigned default/nginx-69cb876b8c-rzgkc to minikube-m02
+  Normal   BackOff    22s               kubelet            spec.containers{nginx}: Back-off pulling image "nginx-not-exists:1.25"
+  Warning  Failed     22s               kubelet            spec.containers{nginx}: Error: ImagePullBackOff
+  Normal   Pulling    9s (x2 over 24s)  kubelet            spec.containers{nginx}: Pulling image "nginx-not-exists:1.25"
+  Warning  Failed     8s (x2 over 22s)  kubelet            spec.containers{nginx}: Failed to pull image "nginx-not-exists:1.25": Error response from daemon: pull access denied for nginx-not-exists, repository does not exist or may require 'docker login': denied: requested access to the resource is denied
+  Warning  Failed     8s (x2 over 22s)  kubelet            spec.containers{nginx}: Error: ErrImagePull
+```
 
 **Почему `kubectl debug` — must know.**
 С distroless-образами (без shell) `kubectl exec` не работает. `kubectl debug` поднимает **ephemeral container** рядом с твоим — с shell и инструментами. Это современный способ отладки в Kubernetes.
@@ -456,6 +499,28 @@ CNI-плагины (Calico, Cilium), eBPF, kube-proxy в режиме IPVS — �
 3. **Сломай** selector в Service `db` (поставь неправильный label) → `kubectl get endpoints db` → пусто. Починить → endpoints появились.
 4. Настрой Ingress → добавь `127.0.0.1 myapp.local` в `/etc/hosts` → `kubectl port-forward` для ingress-контроллера → открой `http://myapp.local`.
 
+```
+kubectl exec -it api-bbc6c5fb7-jlwrh -- nslookup db
+Server:         10.96.0.10
+Address:        10.96.0.10:53
+
+** server can't find db.svc.cluster.local: NXDOMAIN
+
+** server can't find db.cluster.local: NXDOMAIN
+
+
+** server can't find db.svc.cluster.local: NXDOMAIN
+
+** server can't find db.cluster.local: NXDOMAIN
+
+Name:   db.default.svc.cluster.local
+Address: 10.104.177.179
+
+command terminated with exit code 1
+```
+
+app-ingress.yaml -> в hosts `127.0.0.1 myapp.local` -> `kubectl port-forward -n ingress-nginx service/ingress-nginx-controller 8080:80`
+
 ### ✅ Проверка
 
 По симптому «api не видит db по имени» ты выдаёшь **чеклист из 5+ шагов**: Service существует? selector совпадает? namespace тот? DNS резолвится? NetworkPolicy пускает?
@@ -508,11 +573,13 @@ securityContext:
 > **Мост из Docker:** в Docker ты делал `USER`, `--read-only`, `--cap-drop=ALL`. В Kubernetes — **те же самые концепции**, только в YAML. Ты уже это знаешь.
 
 **Pod Security Standards (PSS) — три профиля:**
+
 - `privileged` — без ограничений (не для прода).
 - `baseline` — минимальные ограничения.
 - `restricted` — жёстко: non-root, no capabilities, seccomp required.
 
 **Цель:** твой namespace должен проходить `restricted`. Проверка:
+
 ```bash
 kubectl label namespace dev pod-security.kubernetes.io/enforce=restricted
 kubectl get pods -n dev
@@ -537,6 +604,34 @@ Falco (runtime security), seccomp-профили, auditd — security/platform-�
 2. Проверь: `kubectl auth can-i get pods --namespace=dev` (от имени пользователя).
 3. Добавь `securityContext` с `runAsNonRoot: true` → попробуй запустить образ, который работает от root → под упадёт.
 4. Поставь label `pod-security.kubernetes.io/enforce=restricted` → посмотри, какие поды не проходят.
+
+```
+<!-- Создайте namespace -->
+kubectl create namespace dev
+
+<!-- Создайте Role pod-reader, которая разрешает только get, list и watch для подов в этом namespace: -->
+kubectl create role pod-reader --verb=get --verb=list --verb=watch --resource=pods -n dev
+
+<!-- Создайте RoleBinding для пользователя -->
+kubectl create rolebinding alice-pod-reader --role=pod-reader --user=alice -n dev
+
+kubectl auth can-i get pods --namespace=dev --as=alice
+<!-- yes -->
+
+kubectl auth can-i delete pods --namespace=dev --as=alice
+<!-- no -->
+
+<!-- pod-root-fail.yaml -->
+
+NAME        READY   STATUS                       RESTARTS   AGE
+root-fail   0/1     CreateContainerConfigError   0          108s
+
+  Warning  Failed     2s (x2 over 4s)   kubelet            spec.containers{nginx}: Error: container has runAsNonRoot and image will run as root (pod: "root-fail_dev(9a337007-8f56-4038-80c4-22f20f43c1f2)", container: nginx)
+
+
+
+kubectl label --overwrite namespace dev pod-security.kubernetes.io/enforce=restricted
+```
 
 ### ✅ Проверка
 
@@ -619,34 +714,11 @@ Progressive delivery (canary, blue-green) через Argo Rollouts/Flagger — �
 
 ---
 
-## Таймлайн (при 10–15 ч/нед)
-
-| Недели | Фаза | Что будет уметь |
-|---|---|---|
-| 1 | Фаза 0 | Запустить кластер, под, логи, exec, port-forward |
-| 2–3 | Фаза 1 | Deployment, Service, scaling, YAML |
-| 4–5 | Фаза 2 | Probes, resources, ConfigMap, Secret |
-| 6–7 | Фаза 3 | Диагностика: Pending, CrashLoop, OOMKilled |
-| 8–10 | Фаза 4 | Service types, Ingress, DNS, NetworkPolicy |
-| 11–12 | Фаза 5 | RBAC, securityContext, PSS |
-| 13–14 | Фаза 6 | Argo CD, GitOps |
-| 15+ | Фаза 7 | Control plane, CNI, операторы — по желанию |
-
----
-
 ## Чеклист «я уверенно знаю базу Kubernetes»
 
-- [ ] Могу запустить локальный кластер (Minikube/kind).
-- [ ] Пишу Deployment + Service в YAML и деплою.
-- [ ] Понимаю разницу Pod / Deployment / Service.
-- [ ] Настраиваю probes и resources (requests/limits).
-- [ ] По `kubectl describe pod` нахожу причину: Pending, CrashLoopBackOff, OOMKilled.
-- [ ] Настраиваю Ingress и знаю, как резолвится DNS внутри кластера.
-- [ ] Настраиваю RBAC и `securityContext` (non-root, read-only FS).
-- [ ] Деплою через Argo CD из Git.
-
-**Если 7 из 8 — ты готов идти дальше, в сторону платформенной инженерии.**
-
----
-
-> **Последнее, самое важное:** Kubernetes **не учится за неделю**. И это нормально. Ты уже сделал главное — разобрался с Docker. Теперь просто иди **маленькими шагами**: запусти кластер → задеплой nginx → сломай → почини. Понимание придёт из **практики**, а не из чтения. Не сравнивай себя с теми, кто «уже знает» — они тоже когда-то запускали свой первый nginx и смотрели, почему он в `CrashLoopBackOff`.
+- [+] Могу запустить локальный кластер (Minikube/kind).
+- [+] Пишу Deployment + Service в YAML и деплою.
+- [+] Понимаю разницу Pod / Deployment / Service.
+- [+] Настраиваю probes и resources (requests/limits).
+- [+] По `kubectl describe pod` нахожу причину: Pending, CrashLoopBackOff, OOMKilled.
+- [+] Настраиваю Ingress и знаю, как резолвится DNS внутри кластера.

@@ -1,0 +1,19 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Если вы используете централизованное управление версиями, можно убрать -->
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Основной клиент для работы с Vault (прямое чтение секретов) -->
+    <PackageReference Include="VaultSharp" Version="1.17.5.1" />
+
+    <!-- Провайдер IConfiguration для Vault (динамическая конфигурация) -->
+    <PackageReference Include="VaultSharp.Extensions.Configuration" Version="1.1.6" />
+  </ItemGroup>
+
+</Project>
