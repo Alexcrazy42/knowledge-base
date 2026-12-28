@@ -1,5 +1,7 @@
 ﻿# k8s-sample: HTTP → gRPC + Filebeat sidecar → ELK
 
+opencode -s ses_d6b376d2fffeJP8CiYTYkZHA82
+
 Два ASP.NET Core сервиса на .NET 8 в minikube (`namespace: default`):
 
 - **Service A** — HTTP API на `:8080`, вызывает Service B по gRPC.
